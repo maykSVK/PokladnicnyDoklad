@@ -1,0 +1,21 @@
+# .NET and IDE output
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+
+# Local publish output and distribution archives
+publish/
+publish-*/
+*.zip
+
+# Local credentials, exports and logs
+token.dat
+*.env
+.env
+.env.*
+*.xlsx
+*.pdf
+*.log

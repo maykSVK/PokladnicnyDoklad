@@ -1,0 +1,255 @@
+<Window x:Class="PosFilter.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Pokladničný prehľad" Height="870" Width="1450" MinHeight="700" MinWidth="1050"
+        Background="#F1F5F9" FontFamily="Segoe UI" FontSize="13" Foreground="#25374D">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Accent" Color="#087F8C"/>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="15,9"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="#23445A"/>
+            <Setter Property="BorderBrush" Value="#CAD8E2"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="#00A7AF"/>
+                                <Setter TargetName="ButtonBorder" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#087F8C"/>
+            <Setter Property="BorderBrush" Value="#087F8C"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Padding" Value="5,3"/>
+            <Setter Property="BorderBrush" Value="#CFDBE4"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="DatePicker">
+            <Setter Property="MinHeight" Value="34"/>
+        </Style>
+        <Style TargetType="DataGridColumnHeader" xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework">
+            <Setter Property="Background" Value="#EAF2F6"/>
+            <Setter Property="Foreground" Value="#4A6274"/>
+            <Setter Property="Padding" Value="10,9"/>
+            <Setter Property="BorderBrush" Value="#DCE8EE"/>
+            <Setter Property="BorderThickness" Value="0,0,1,1"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="AutoGenerateColumns" Value="False"/>
+            <Setter Property="CanUserAddRows" Value="False"/>
+            <Setter Property="HeadersVisibility" Value="Column"/>
+            <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+            <Setter Property="HorizontalGridLinesBrush" Value="#EBF0F4"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="#DBE6EC"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="AlternatingRowBackground" Value="#F8FBFC"/>
+            <Setter Property="RowHeight" Value="36"/>
+            <Setter Property="RowHeaderWidth" Value="0"/>
+            <Setter Property="EnableRowVirtualization" Value="True"/>
+        </Style>
+        <Style TargetType="DataGridCell">
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="#61788A"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="18,10"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="TabBorder" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="TabBorder" Property="BorderBrush" Value="#0B929B"/>
+                                <Setter Property="Foreground" Value="#076B75"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TabBorder" Property="Background" Value="#EDF7F8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="24,20">
+        <Border DockPanel.Dock="Top" CornerRadius="12" Padding="24,18" Margin="0,0,0,16">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#122A46" Offset="0"/>
+                    <GradientStop Color="#115B68" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Grid>
+                <StackPanel Orientation="Horizontal">
+                    <Image Source="Assets/logo.png" Width="62" Height="62" Margin="0,0,16,0"
+                           AutomationProperties.Name="Logo aplikácie"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="PREHĽAD PREDAJA" Foreground="#8BE2DC" FontSize="11" FontWeight="Bold"/>
+                        <TextBlock Text="Pokladničný prehľad" FontSize="27" FontWeight="SemiBold" Foreground="White" Margin="0,3,0,0"/>
+                        <TextBlock Text="Fiškálne doklady a platby na jednom mieste" Foreground="#C5E1E5" Margin="0,3,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+                <Button x:Name="SettingsButton" Content="⚙  Nastavenia tokenu" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Settings_Click"/>
+            </Grid>
+        </Border>
+        <Border DockPanel.Dock="Top" Background="White" BorderBrush="#DAE6EC" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,14">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,14">
+                    <TextBlock Text="Výber dokladov" FontSize="16" FontWeight="SemiBold" Foreground="#17354A"/>
+                    <TextBlock Text="Spoločnosť · predajné miesta · obdobie" Foreground="#718697" HorizontalAlignment="Right"/>
+                </DockPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="220"/>
+                        <ColumnDefinition Width="*" MinWidth="165"/>
+                        <ColumnDefinition Width="145"/>
+                        <ColumnDefinition Width="145"/>
+                        <ColumnDefinition Width="150"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                        <TextBlock Text="Spoločnosť" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <ComboBox x:Name="CompanyBox" DisplayMemberPath="Name" SelectionChanged="Company_Changed"/>
+                        <Button x:Name="ConnectButton" Content="Načítať spoločnosti" Click="Connect_Click" Margin="0,8,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Margin="0,0,14,0">
+                        <TextBlock Text="Predajné miesta" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <ListBox x:Name="PosList" SelectionMode="Extended" DisplayMemberPath="Name" Height="82"
+                                 BorderBrush="#CFDBE4" SelectionChanged="Filter_Changed"/>
+                        <TextBlock Text="Viaceré: Ctrl + kliknutie" Foreground="#718697" FontSize="11" Margin="0,5,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Margin="0,0,14,0">
+                        <TextBlock Text="Dátum od" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <DatePicker x:Name="FromDate" Language="sk-SK" SelectedDateChanged="Filter_Changed"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" Margin="0,0,14,0">
+                        <TextBlock Text="Dátum do" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                        <DatePicker x:Name="ToDate" Language="sk-SK" SelectedDateChanged="Filter_Changed"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4" Margin="0,21,0,0">
+                        <Button x:Name="ShowButton" Content="Zobraziť doklady" Style="{StaticResource PrimaryButton}" Click="Show_Click"/>
+                        <Button x:Name="CancelButton" Content="Zrušiť načítanie" Click="Cancel_Click" IsEnabled="False" Margin="0,8,8,0"/>
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <Border x:Name="BusyPanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="#E2F3F4"
+                BorderBrush="#B9DFE1" BorderThickness="1" CornerRadius="7" Padding="12,9" Margin="0,0,0,12">
+            <DockPanel>
+                <ProgressBar DockPanel.Dock="Right" Width="150" Height="8" Margin="15,0,0,0"
+                             IsIndeterminate="True" Foreground="#087F8C" VerticalAlignment="Center"
+                             AutomationProperties.Name="Prebieha spracovanie"/>
+                <TextBlock x:Name="BusyMessage" Foreground="#155F67" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            </DockPanel>
+        </Border>
+        <Border DockPanel.Dock="Bottom" Background="#E5F2F3" CornerRadius="6" Padding="12,9" Margin="0,10,0,0">
+            <TextBlock x:Name="StatusText" Text="V nastaveniach zadajte token a načítajte spoločnosti." Foreground="#34636B" TextWrapping="Wrap"/>
+        </Border>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="ExcelButton" Content="Exportovať Excel" Click="Excel_Click" IsEnabled="False"/>
+                <Button x:Name="PdfButton" Content="Exportovať PDF" Click="Pdf_Click" IsEnabled="False" Margin="0"/>
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="Výsledky" FontSize="18" FontWeight="SemiBold" Foreground="#17354A"/>
+                <TextBlock Text="Súčty v hlavičkách zahŕňajú všetky záznamy vo vybranom pohľade." Foreground="#718697" FontSize="11" Margin="0,3,0,0"/>
+            </StackPanel>
+        </DockPanel>
+        <TabControl Background="White" BorderBrush="#DAE6EC" BorderThickness="1" Padding="8">
+            <TabItem Header="Položky dokladov">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,10,4,10">
+                        <TextBlock Text="Spôsob úhrady" VerticalAlignment="Center" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                        <ComboBox x:Name="PaymentFilter" Width="190" SelectedIndex="0" SelectionChanged="PaymentFilter_Changed">
+                            <ComboBoxItem Content="Všetky"/>
+                            <ComboBoxItem Content="Hotovosť"/>
+                            <ComboBoxItem Content="Karta"/>
+                            <ComboBoxItem Content="Zmiešané"/>
+                            <ComboBoxItem Content="Iné alebo neuvedené"/>
+                        </ComboBox>
+                        <TextBlock Text="Zmiešané úhrady sa nerozpočítavajú na položky. Export obsahuje všetky skupiny."
+                                   Foreground="#718697" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                    </StackPanel>
+                    <DataGrid x:Name="ItemsGrid">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Dátum" Binding="{Binding Date, StringFormat=dd.MM.yyyy HH:mm}" Width="140"/>
+                            <DataGridTextColumn Header="Predajné miesto" Binding="{Binding PosName}" Width="150"/>
+                            <DataGridTextColumn Header="Doklad" Binding="{Binding ReceiptNumber}" Width="80"/>
+                            <DataGridTextColumn Header="Úhrada" Binding="{Binding PaymentType}" Width="105"/>
+                            <DataGridTextColumn Header="Položka" Binding="{Binding Name}" Width="*" MinWidth="200"/>
+                            <DataGridTextColumn Header="PLU" Binding="{Binding Plu}" Width="70"/>
+                            <DataGridTextColumn Header="Množstvo" Binding="{Binding Amount}" Width="90"/>
+                            <DataGridTextColumn Header="Jedn. cena s DPH" Binding="{Binding UnitRevenue, StringFormat=N2}" Width="135"/>
+                            <DataGridTextColumn x:Name="ItemsTaxBaseColumn" Header="Bez DPH" Binding="{Binding TaxBase, StringFormat=N2}" Width="150"/>
+                            <DataGridTextColumn x:Name="ItemsRevenueColumn" Header="S DPH" Binding="{Binding Revenue, StringFormat=N2}" Width="150"/>
+                            <DataGridTextColumn Header="Mena" Binding="{Binding Currency}" Width="65"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </TabItem>
+            <TabItem Header="Súhrn úhrad">
+                <DataGrid x:Name="SummaryGrid" Margin="0,10,0,0">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Predajné miesto" Binding="{Binding PosName}" Width="*" MinWidth="160"/>
+                        <DataGridTextColumn Header="Mena" Binding="{Binding Currency}" Width="90"/>
+                        <DataGridTextColumn x:Name="SummaryCountColumn" Header="Počet dokladov" Binding="{Binding ReceiptCount}" Width="140"/>
+                        <DataGridTextColumn x:Name="SummaryCashColumn" Header="Hotovosť" Binding="{Binding Cash, StringFormat=N2}" Width="150"/>
+                        <DataGridTextColumn x:Name="SummaryCardColumn" Header="Karta" Binding="{Binding Card, StringFormat=N2}" Width="150"/>
+                        <DataGridTextColumn x:Name="SummaryOtherColumn" Header="Iné úhrady" Binding="{Binding Other, StringFormat=N2}" Width="150"/>
+                        <DataGridTextColumn x:Name="SummaryValueColumn" Header="Hodnota dokladov" Binding="{Binding DocumentValue, StringFormat=N2}" Width="160"/>
+                        <DataGridTextColumn x:Name="SummaryMixedColumn" Header="Zmiešané doklady" Binding="{Binding MixedCount}" Width="160"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+            <TabItem Header="Doklady a úhrady">
+                <DataGrid x:Name="ReceiptsGrid" Margin="0,10,0,0">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Dátum" Binding="{Binding Date, StringFormat=dd.MM.yyyy HH:mm}" Width="140"/>
+                        <DataGridTextColumn Header="Predajné miesto" Binding="{Binding PosName}" Width="*" MinWidth="150"/>
+                        <DataGridTextColumn Header="Doklad" Binding="{Binding ReceiptNumber}" Width="90"/>
+                        <DataGridTextColumn Header="Typ" Binding="{Binding DocumentType}" Width="80"/>
+                        <DataGridTextColumn Header="Úhrada" Binding="{Binding PaymentType}" Width="110"/>
+                        <DataGridTextColumn x:Name="ReceiptCashColumn" Header="Hotovosť" Binding="{Binding Cash, StringFormat=N2}" Width="150"/>
+                        <DataGridTextColumn x:Name="ReceiptCardColumn" Header="Karta" Binding="{Binding Card, StringFormat=N2}" Width="150"/>
+                        <DataGridTextColumn x:Name="ReceiptOtherColumn" Header="Iné úhrady" Binding="{Binding OtherPayments}" Width="170"/>
+                        <DataGridTextColumn x:Name="ReceiptValueColumn" Header="Hodnota" Binding="{Binding DocumentValue, StringFormat=N2}" Width="150"/>
+                        <DataGridTextColumn Header="Mena" Binding="{Binding Currency}" Width="65"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>
