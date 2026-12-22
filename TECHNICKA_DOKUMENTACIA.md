@@ -69,7 +69,7 @@ Kontrolný súčet overuje zhodu so súborom publikovaným na GitHube, nie nezá
 Verzia aplikácie je v `PosFilter.csproj`. Pre 64-bitový Windows vytvorte samostatné zostavenie s externými natívnymi knižnicami:
 
 ```powershell
-dotnet publish PosFilter.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -o publish-fast-1.4.0
+dotnet publish PosFilter.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -o publish-fast-1.4.1
 ```
 
 Zabaľte výsledný EXE a päť natívnych DLL uvedených v `UpdateClient.PackageFiles` priamo do koreňa ZIP archívu; nepridávajte PDB ani ďalšie súbory. Aktualizátor kontroluje presný zoznam súborov. Pri zmene výstupu SDK treba tento zoznam a testy upraviť. Výsledok obsahuje potrebný .NET runtime. Po otestovaní pripojte ZIP pomenovaný `PokladnicnyPrehlad-<verzia>-win-x64.zip` ku GitHub release s tagom `v<verzia>`, zodpovedajúcim verzii projektu, a označte ho ako najnovšie vydanie. GitHub musí sprístupniť aj SHA-256 súboru v API. Nevkladajte do archívu tokeny ani exporty.
