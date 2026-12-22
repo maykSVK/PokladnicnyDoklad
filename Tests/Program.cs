@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http;
 using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using ClosedXML.Excel;
@@ -11,6 +14,28 @@ using PosFilter;
 static void Check(bool condition, string message)
 {
     if (!condition) throw new Exception(message);
+}
+
+static async Task ExpectInvalidAsync(Func<Task> action, string message)
+{
+    try { await action(); }
+    catch (InvalidDataException) { return; }
+    throw new Exception(message);
+}
+
+static byte[] CreateUpdateZip(bool invalidEntry = false)
+{
+    using var memory = new MemoryStream();
+    using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+    {
+        foreach (var name in UpdateClient.PackageFiles)
+        {
+            var entry = zip.CreateEntry(invalidEntry && name.EndsWith(".exe") ? $"../{name}" : name);
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write($"new:{name}");
+        }
+    }
+    return memory.ToArray();
 }
 
 static Receipt Make(long id, long posId, decimal value, Dictionary<string, decimal> payments, params ReceiptItem[] items) =>
@@ -41,6 +66,37 @@ Check(report.GetItems(PaymentGroup.Cash).Count() == 1, "Only cash-only receipts 
 Check(report.GetItems(PaymentGroup.Card).Single().Revenue == -10, "Card group must include signed returns only.");
 Check(report.GetItems(PaymentGroup.Mixed).Count() == 2, "All mixed receipts must remain separate.");
 Check(report.GetItems(PaymentGroup.Other).Count() == 3, "Unknown and absent payments must not be classified as card or cash.");
+
+var groupedItem = report.Items[0] with
+{
+    PosName = "Predajňa", Name = "Produkt", Plu = 123, Group = PaymentGroup.Cash,
+    Amount = 1, UnitRevenue = 10, TaxBase = 8.403m, Revenue = 10.005m, Currency = "EUR"
+};
+var groupedReport = report with
+{
+    Items =
+    [
+        groupedItem,
+        groupedItem with { ReceiptNumber = "iný doklad", Date = groupedItem.Date.AddDays(1), Group = PaymentGroup.Card },
+        groupedItem with { Amount = -1, TaxBase = -8.403m, Revenue = -10.005m },
+        groupedItem with { UnitRevenue = 11 },
+        groupedItem with { Plu = 456 },
+        groupedItem with { PosName = "Iná predajňa" },
+        groupedItem with { PosId = groupedItem.PosId + 1 },
+        groupedItem with { Currency = "USD" },
+        groupedItem with { Name = "Iný produkt" }
+    ]
+};
+var grouped = groupedReport.GetGroupedItems(null).ToList();
+Check(grouped.Count == 7, "Only matching name, PLU, price, sales point and currency may be grouped.");
+var combined = grouped.First(i => i.PosName == "Predajňa" && i.Name == "Produkt" &&
+    i.Plu == 123 && i.UnitRevenue == 10 && i.Currency == "EUR");
+Check(combined.Amount == 1 && combined.TaxBase == 8.40m && combined.Revenue == 10.00m,
+    "Grouping must combine different documents and payments, retain returns and sum displayed rounded values.");
+var cashCombined = groupedReport.GetGroupedItems(PaymentGroup.Cash)
+    .First(i => i.PosName == "Predajňa" && i.Name == "Produkt" && i.Plu == 123 && i.UnitRevenue == 10 && i.Currency == "EUR");
+Check(cashCombined.Amount == 0 && cashCombined.Revenue == 0,
+    "Payment filtering must be applied before grouping.");
 
 var cardTotals = ReportTotals.ByCurrency(report.GetItems(PaymentGroup.Card), i => i.Currency, i => i.Revenue);
 Check(cardTotals.Count == 1 && cardTotals["EUR"] == -10, "Item totals must follow the selected payment filter and retain refunds.");
@@ -77,6 +133,11 @@ var uiThread = new Thread(() =>
     {
         var window = new MainWindow(() => null);
         window.DisplayReport(report);
+        window.ShowAvailableUpdate(new AvailableUpdate(new Version(1, 5, 0), new Uri("https://example.com/"), 1, new string('0', 64)));
+        Check(window.UpdateNotice.Visibility == Visibility.Visible && window.UpdateNowButton.IsEnabled,
+            "An available update must remain visible and actionable.");
+        Check(window.ItemsGrid.Items.Count == report.GetGroupedItems(null).Count(),
+            "The item view must display grouped rows.");
         window.SetBusy(true, "Načítavajú sa doklady…");
         Check(window.BusyPanel.Visibility == Visibility.Visible && window.CancelButton.IsEnabled &&
               !window.ExcelButton.IsEnabled && window.BusyMessage.Text == "Načítavajú sa doklady…",
@@ -97,11 +158,15 @@ var uiThread = new Thread(() =>
         Check(Total(window.SummaryCashColumn) == ReportTotals.Format(report.Receipts, r => r.Currency, r => r.Cash),
             "Summary header should show all receipt payments.");
         window.PaymentFilter.SelectedIndex = 2;
+        Check(window.ItemsGrid.Items.Count == report.GetGroupedItems(PaymentGroup.Card).Count(),
+            "The item view must group the selected payment type.");
         Check(Total(window.ItemsRevenueColumn) == ReportTotals.Format(report.GetItems(PaymentGroup.Card), i => i.Currency, i => i.Revenue),
             "Changing the payment filter must refresh the item header.");
         Check(Total(window.ReceiptCashColumn) == ReportTotals.Format(report.Receipts, r => r.Currency, r => r.Cash),
             "Filtering items must not change receipt totals.");
         window.FromDate.SelectedDate = window.FromDate.SelectedDate!.Value.AddDays(-1);
+        Check(window.UpdateNotice.Visibility == Visibility.Visible,
+            "Changing filters must not hide an available update.");
         Check(Total(window.ItemsRevenueColumn) == "—" && Total(window.SummaryCashColumn) == "—",
             "Changing the date must clear stale totals.");
         window.Close();
@@ -121,16 +186,33 @@ try
     ReportExport.Excel(report, xlsx);
     using (var workbook = new XLWorkbook(xlsx))
     {
-        Check(workbook.Worksheet("Položky").Cell(2, 5).GetString() == "Žltý produkt", "Excel item text lost.");
+        Check(workbook.Worksheet("Položky").Cell(2, 2).GetString() == "Žltý produkt", "Excel item text lost.");
         Check(workbook.Worksheet("Súhrn").Cell(2, 4).GetDouble() == 8, "Excel totals incorrect.");
         Check(workbook.Worksheet("Doklady").Cell(2, 5).GetString() == "Zmiešaná", "Excel payment classification incorrect.");
         Check(workbook.Worksheet("Položky - hotovosť").LastRowUsed()!.RowNumber() == 2, "Cash worksheet should contain cash-only items.");
-        Check(workbook.Worksheet("Položky - karta").Cell(2, 5).GetString() == "Vrátenie", "Card worksheet should contain card returns.");
+        Check(workbook.Worksheet("Položky - karta").Cell(2, 2).GetString() == "Vrátenie", "Card worksheet should contain card returns.");
         Check(workbook.Worksheet("Položky - zmiešané").LastRowUsed()!.RowNumber() == 3, "Mixed worksheet must keep mixed receipts separate.");
-        Check(workbook.Worksheet("Položky - iné").LastRowUsed()!.RowNumber() == 4, "Other worksheet must contain unknown and missing payments.");
+        Check(workbook.Worksheet("Položky - iné").LastRowUsed()!.RowNumber() == 2, "Other worksheet should group unknown and missing payments.");
+    }
+    ReportExport.Excel(groupedReport, xlsx);
+    using (var workbook = new XLWorkbook(xlsx))
+    {
+        var all = workbook.Worksheet("Položky");
+        Check(all.LastRowUsed()!.RowNumber() == 8 && all.Cell(2, 4).GetDouble() == 1 &&
+              all.Cell(2, 6).GetDouble() == 8.4 && all.Cell(2, 7).GetDouble() == 10,
+              "Excel must export grouped quantities and rounded amounts across payment types.");
+        Check(workbook.Worksheet("Položky - hotovosť").Cell(2, 4).GetDouble() == 0,
+              "Excel payment-specific sheets must group after filtering.");
     }
     ReportExport.Pdf(report, pdf);
     Check(File.ReadAllBytes(pdf).AsSpan(0, 5).SequenceEqual("%PDF-"u8), "PDF output invalid.");
+
+    var pdfReport = groupedReport with { Items = [groupedItem], Receipts = [], Summaries = [] };
+    ReportExport.Pdf(pdfReport, pdf);
+    ReportExport.Pdf(pdfReport with { Items = Enumerable.Repeat(groupedItem, 200).ToList() }, longPdf);
+    using (var single = PdfReader.Open(pdf, PdfDocumentOpenMode.Import))
+    using (var repeated = PdfReader.Open(longPdf, PdfDocumentOpenMode.Import))
+        Check(single.PageCount == repeated.PageCount, "PDF must consolidate repeated items instead of adding individual rows.");
 
     var name = "ZACIATOK-UNIKAT " + string.Join(" ", Enumerable.Range(1, 200).Select(i => $"ŽltýProdukt{i:D3}")) + " KONIEC-UNIKAT";
     var sampleReceipts = Enumerable.Range(1, 65)
@@ -173,7 +255,95 @@ using (var api = new EmSystemClient("test-token", handler))
     Check(end - start == 23 * 3600, "Daylight-saving day must be 23 hours long.");
     Check(handler.Authorized, "API token must use Bearer authentication.");
 }
+
+var updateZip = CreateUpdateZip();
+var updateDigest = Convert.ToHexString(SHA256.HashData(updateZip));
+string ReleaseJson(string url, string digest) => JsonSerializer.Serialize(new
+{
+    tag_name = "v1.5.0",
+    assets = new[] { new { name = "PokladnicnyPrehlad-1.5.0-win-x64.zip", state = "uploaded",
+        browser_download_url = url, size = updateZip.Length, digest = $"sha256:{digest}" } }
+});
+const string updateUrl = "https://github.com/maykSVK/PokladnicnyDoklad/releases/download/v1.5.0/PokladnicnyPrehlad-1.5.0-win-x64.zip";
+UpdateTestHandler Handler(string release, byte[] payload) => new(request =>
+    request.RequestUri!.Host == "api.github.com"
+        ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(release, Encoding.UTF8, "application/json") }
+        : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
+
+var updateTestRoot = Path.Combine(Path.GetTempPath(), $"posfilter-update-test-{Guid.NewGuid():N}");
+Directory.CreateDirectory(updateTestRoot);
+string? preparedDirectory = null;
+try
+{
+    var install = Path.Combine(updateTestRoot, "install");
+    Directory.CreateDirectory(install);
+    foreach (var name in UpdateClient.PackageFiles) File.WriteAllText(Path.Combine(install, name), $"old:{name}");
+    File.WriteAllText(Path.Combine(install, "personal.txt"), "keep");
+    using (var updates = new UpdateClient(Handler(ReleaseJson(updateUrl, updateDigest), updateZip)))
+    {
+        Check(await updates.CheckAsync(new Version(1, 5, 0, 0), CancellationToken.None) is null,
+            "The same version must not be offered as an update.");
+        var update = await updates.CheckAsync(new Version(1, 4, 0, 0), CancellationToken.None);
+        Check(update is not null && update.Version == new Version(1, 5, 0), "A newer release must be detected.");
+        preparedDirectory = await updates.DownloadAndPrepareAsync(update!, install, CancellationToken.None);
+        UpdateInstaller.ReplaceFiles(preparedDirectory, install);
+        foreach (var name in UpdateClient.PackageFiles)
+        {
+            Check(File.ReadAllText(Path.Combine(install, name)) == $"new:{name}", "The new application file must be installed.");
+            Check(File.ReadAllText(Path.Combine(preparedDirectory, "backup", name)) == $"old:{name}", "Original files must be backed up.");
+        }
+        Check(File.ReadAllText(Path.Combine(install, "personal.txt")) == "keep", "Updates must not modify unrelated files.");
+
+        var rollbackStage = Path.Combine(updateTestRoot, "rollback-stage");
+        var rollbackPayload = Path.Combine(rollbackStage, "payload");
+        var rollbackInstall = Path.Combine(updateTestRoot, "rollback-install");
+        Directory.CreateDirectory(rollbackPayload);
+        Directory.CreateDirectory(rollbackInstall);
+        foreach (var name in UpdateClient.PackageFiles)
+        {
+            File.Copy(Path.Combine(preparedDirectory, "payload", name), Path.Combine(rollbackPayload, name));
+            File.WriteAllText(Path.Combine(rollbackInstall, name), $"old:{name}");
+        }
+        using (var locked = new FileStream(Path.Combine(rollbackInstall, UpdateClient.PackageFiles[1]),
+                   FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var failed = false;
+            try { UpdateInstaller.ReplaceFiles(rollbackStage, rollbackInstall); }
+            catch (Exception ex) when (ex is IOException or AggregateException) { failed = true; }
+            Check(failed, "An update must report a locked application file.");
+            Check(File.ReadAllText(Path.Combine(rollbackInstall, UpdateClient.PackageFiles[0])) ==
+                  $"old:{UpdateClient.PackageFiles[0]}", "A failed update must restore already replaced files.");
+        }
+    }
+    using (var updates = new UpdateClient(Handler(ReleaseJson("https://example.com/update.zip", updateDigest), updateZip)))
+        await ExpectInvalidAsync(() => updates.CheckAsync(new Version(1, 4, 0), CancellationToken.None), "Untrusted update URLs must be rejected.");
+    using (var updates = new UpdateClient(Handler(ReleaseJson(updateUrl, new string('0', 64)), updateZip)))
+    {
+        var update = await updates.CheckAsync(new Version(1, 4, 0), CancellationToken.None);
+        await ExpectInvalidAsync(() => updates.DownloadAndPrepareAsync(update!, install, CancellationToken.None),
+            "An update with a mismatched digest must not be installed.");
+    }
+    var maliciousZip = CreateUpdateZip(invalidEntry: true);
+    var maliciousPath = Path.Combine(updateTestRoot, "malicious.zip");
+    File.WriteAllBytes(maliciousPath, maliciousZip);
+    var extraction = Path.Combine(updateTestRoot, "extract");
+    Directory.CreateDirectory(extraction);
+    await ExpectInvalidAsync(() => UpdateClient.ExtractAsync(maliciousPath, extraction, CancellationToken.None),
+        "Archive paths outside the expected package must be rejected.");
+    Check(!File.Exists(Path.Combine(updateTestRoot, "PokladnicnyPrehlad.exe")), "Extraction must not escape its destination.");
+}
+finally
+{
+    if (preparedDirectory is not null) Directory.Delete(preparedDirectory, recursive: true);
+    Directory.Delete(updateTestRoot, recursive: true);
+}
 Console.WriteLine("All POS Filter tests passed.");
+
+sealed class UpdateTestHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(respond(request));
+}
 
 sealed class FakeHandler : HttpMessageHandler
 {

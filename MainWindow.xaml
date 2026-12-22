@@ -2,7 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Pokladničný prehľad" Height="870" Width="1450" MinHeight="700" MinWidth="1050"
-        Background="#F1F5F9" FontFamily="Segoe UI" FontSize="13" Foreground="#25374D">
+        Background="#F1F5F9" FontFamily="Segoe UI" FontSize="13" Foreground="#25374D"
+        Loaded="Window_Loaded" Closed="Window_Closed">
     <Window.Resources>
         <SolidColorBrush x:Key="Accent" Color="#087F8C"/>
         <Style TargetType="Button">
@@ -123,8 +124,20 @@
                         <TextBlock Text="Fiškálne doklady a platby na jednom mieste" Foreground="#C5E1E5" Margin="0,3,0,0"/>
                     </StackPanel>
                 </StackPanel>
-                <Button x:Name="SettingsButton" Content="⚙  Nastavenia tokenu" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Settings_Click"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="UpdateCheckButton" Content="Skontrolovať aktualizácie" Click="UpdateCheck_Click"/>
+                    <Button x:Name="SettingsButton" Content="⚙  Nastavenia tokenu" Click="Settings_Click"/>
+                </StackPanel>
             </Grid>
+        </Border>
+        <Border x:Name="UpdateNotice" DockPanel.Dock="Top" Visibility="Collapsed" Background="#FFF0C2"
+                BorderBrush="#E0A31A" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,0,0,14">
+            <DockPanel>
+                <Button x:Name="UpdateNowButton" DockPanel.Dock="Right" Content="Stiahnuť aktualizáciu"
+                        Click="UpdateNow_Click" Margin="12,0,0,0"/>
+                <TextBlock x:Name="UpdateNoticeText" Foreground="#704500" FontWeight="Bold"
+                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </DockPanel>
         </Border>
         <Border DockPanel.Dock="Top" Background="White" BorderBrush="#DAE6EC" BorderThickness="1" CornerRadius="10" Padding="18" Margin="0,0,0,14">
             <StackPanel>
@@ -205,10 +218,7 @@
                     </StackPanel>
                     <DataGrid x:Name="ItemsGrid">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="Dátum" Binding="{Binding Date, StringFormat=dd.MM.yyyy HH:mm}" Width="140"/>
                             <DataGridTextColumn Header="Predajné miesto" Binding="{Binding PosName}" Width="150"/>
-                            <DataGridTextColumn Header="Doklad" Binding="{Binding ReceiptNumber}" Width="80"/>
-                            <DataGridTextColumn Header="Úhrada" Binding="{Binding PaymentType}" Width="105"/>
                             <DataGridTextColumn Header="Položka" Binding="{Binding Name}" Width="*" MinWidth="200"/>
                             <DataGridTextColumn Header="PLU" Binding="{Binding Plu}" Width="70"/>
                             <DataGridTextColumn Header="Množstvo" Binding="{Binding Amount}" Width="90"/>

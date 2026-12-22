@@ -35,11 +35,11 @@ public static class ReportExport
             row++;
         }
         receipts.Column(1).Style.DateFormat.Format = "dd.mm.yyyy hh:mm:ss";
-        AddItemsSheet(workbook, "Položky", report.GetItems(null));
-        AddItemsSheet(workbook, "Položky - hotovosť", report.GetItems(PaymentGroup.Cash));
-        AddItemsSheet(workbook, "Položky - karta", report.GetItems(PaymentGroup.Card));
-        AddItemsSheet(workbook, "Položky - zmiešané", report.GetItems(PaymentGroup.Mixed));
-        AddItemsSheet(workbook, "Položky - iné", report.GetItems(PaymentGroup.Other));
+        AddItemsSheet(workbook, "Položky", report.GetGroupedItems(null));
+        AddItemsSheet(workbook, "Položky - hotovosť", report.GetGroupedItems(PaymentGroup.Cash));
+        AddItemsSheet(workbook, "Položky - karta", report.GetGroupedItems(PaymentGroup.Card));
+        AddItemsSheet(workbook, "Položky - zmiešané", report.GetGroupedItems(PaymentGroup.Mixed));
+        AddItemsSheet(workbook, "Položky - iné", report.GetGroupedItems(PaymentGroup.Other));
         var info = workbook.Worksheets.Add("Informácie");
         info.Cell(1, 1).Value = "Spoločnosť"; info.Cell(1, 2).Value = report.Company;
         info.Cell(2, 1).Value = "Obdobie od"; info.Cell(2, 2).Value = report.From;
@@ -55,23 +55,20 @@ public static class ReportExport
         workbook.SaveAs(path);
     }
 
-    private static void AddItemsSheet(XLWorkbook workbook, string name, IEnumerable<ItemRow> rows)
+    private static void AddItemsSheet(XLWorkbook workbook, string name, IEnumerable<ItemSummaryRow> rows)
     {
         var items = workbook.Worksheets.Add(name);
-        Headers(items, "Dátum", "Predajné miesto", "Doklad", "Úhrada", "Položka", "PLU", "Množstvo", "Jedn. cena s DPH", "Bez DPH", "S DPH", "Mena");
+        Headers(items, "Predajné miesto", "Položka", "PLU", "Množstvo", "Jedn. cena s DPH", "Bez DPH", "S DPH", "Mena");
         int row = 2;
         foreach (var i in rows)
         {
-            items.Cell(row, 1).Value = i.Date; items.Cell(row, 2).Value = i.PosName;
-            items.Cell(row, 3).Value = i.ReceiptNumber; items.Cell(row, 4).Value = i.PaymentType;
-            items.Cell(row, 5).Value = i.Name;
-            if (i.Plu is long plu) items.Cell(row, 6).Value = plu.ToString(CultureInfo.InvariantCulture);
-            items.Cell(row, 7).Value = (double)i.Amount; items.Cell(row, 8).Value = (double)i.UnitRevenue;
-            items.Cell(row, 9).Value = (double)i.TaxBase; items.Cell(row, 10).Value = (double)i.Revenue;
-            items.Cell(row, 11).Value = i.Currency;
+            items.Cell(row, 1).Value = i.PosName; items.Cell(row, 2).Value = i.Name;
+            if (i.Plu is long plu) items.Cell(row, 3).Value = plu.ToString(CultureInfo.InvariantCulture);
+            items.Cell(row, 4).Value = (double)i.Amount; items.Cell(row, 5).Value = (double)i.UnitRevenue;
+            items.Cell(row, 6).Value = (double)i.TaxBase; items.Cell(row, 7).Value = (double)i.Revenue;
+            items.Cell(row, 8).Value = i.Currency;
             row++;
         }
-        items.Column(1).Style.DateFormat.Format = "dd.mm.yyyy hh:mm:ss";
     }
 
     private static void Headers(IXLWorksheet sheet, params string[] labels)
@@ -88,7 +85,7 @@ public static class ReportExport
         document.Info.Title = "Pokladničný prehľad";
         using var writer = new PdfTableWriter(document, report.From, report.To);
         writer.Paragraph($"Spoločnosť: {report.Company}");
-        writer.Paragraph($"Počet dokladov: {report.Receipts.Count}    |    Počet položiek: {report.Items.Count}");
+        writer.Paragraph($"Počet dokladov: {report.Receipts.Count}    |    Počet pôvodných položiek: {report.Items.Count}");
         writer.Paragraph("Iba doklady s položkami. Zmiešané úhrady sa nerozpočítavajú na položky.");
 
         var summaryColumns = new[]
@@ -131,21 +128,20 @@ public static class ReportExport
 
         var itemColumns = new[]
         {
-            new PdfColumn("Dátum", 84), new PdfColumn("Predajné miesto", 92), new PdfColumn("Doklad", 48),
-            new PdfColumn("Úhrada", 62), new PdfColumn("Položka", 155), new PdfColumn("PLU", 40),
-            new PdfColumn("Množstvo", 55, true), new PdfColumn("Jedn. cena s DPH", 70, true),
-            new PdfColumn("Bez DPH", 68, true), new PdfColumn("S DPH", 68, true), new PdfColumn("Mena", 38)
+            new PdfColumn("Predajné miesto", 110), new PdfColumn("Položka", 210), new PdfColumn("PLU", 55),
+            new PdfColumn("Množstvo", 65, true), new PdfColumn("Jedn. cena s DPH", 85, true),
+            new PdfColumn("Bez DPH", 80, true), new PdfColumn("S DPH", 80, true), new PdfColumn("Mena", 45)
         };
         foreach (var (group, heading) in new[]
         {
-            (PaymentGroup.Cash, "Položky – hotovosť"),
-            (PaymentGroup.Card, "Položky – karta"),
-            (PaymentGroup.Mixed, "Položky – zmiešané úhrady"),
-            (PaymentGroup.Other, "Položky – iné alebo neuvedené úhrady")
+            ((PaymentGroup?)null, "Položky – všetky úhrady"),
+            ((PaymentGroup?)PaymentGroup.Cash, "Položky – hotovosť"),
+            ((PaymentGroup?)PaymentGroup.Card, "Položky – karta"),
+            ((PaymentGroup?)PaymentGroup.Mixed, "Položky – zmiešané úhrady"),
+            ((PaymentGroup?)PaymentGroup.Other, "Položky – iné alebo neuvedené úhrady")
         })
-            writer.Table(heading, itemColumns, report.GetItems(group).Select(i => new PdfRow([
-                i.Date.ToString("dd.MM.yyyy\nHH:mm:ss"), i.PosName, i.ReceiptNumber, i.PaymentType,
-                i.Name, i.Plu?.ToString(CultureInfo.InvariantCulture) ?? "",
+            writer.Table(heading, itemColumns, report.GetGroupedItems(group).Select(i => new PdfRow([
+                i.PosName, i.Name, i.Plu?.ToString(CultureInfo.InvariantCulture) ?? "",
                 i.Amount.ToString("G29", CultureInfo.GetCultureInfo("sk-SK")),
                 Money(i.UnitRevenue), Money(i.TaxBase), Money(i.Revenue), i.Currency
             ])));

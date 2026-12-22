@@ -1,5 +1,7 @@
 using System.IO;
+using System.Net.Http;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -10,9 +12,14 @@ namespace PosFilter;
 public partial class MainWindow : Window
 {
     private readonly TokenStore tokenStore = new();
+    private readonly CancellationTokenSource updateLifetime = new();
     private CancellationTokenSource? loading;
     private string? token;
     private Report? report;
+    private AvailableUpdate? availableUpdate;
+    private string? preparedUpdate;
+    private bool checkingUpdate;
+    private bool downloadingUpdate;
 
     public MainWindow() : this(() => new TokenStore().Read()) { }
 
@@ -26,6 +33,155 @@ public partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or FormatException)
         {
             MessageBox.Show($"Uložený token sa nepodarilo načítať: {ex.Message}\nZadajte ho znova v nastaveniach.", "Pokladničný prehľad", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void Window_Loaded(object sender, RoutedEventArgs e) => await CheckForUpdatesAsync(false);
+
+    private void Window_Closed(object? sender, EventArgs e)
+    {
+        updateLifetime.Cancel();
+        if (preparedUpdate is not null)
+        {
+            try { Directory.Delete(preparedUpdate, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show($"Dočasné súbory aktualizácie sa nepodarilo odstrániť: {ex.Message}", "Aktualizácia",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
+
+    private async void UpdateCheck_Click(object sender, RoutedEventArgs e) => await CheckForUpdatesAsync(true);
+
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (checkingUpdate || downloadingUpdate) return;
+        checkingUpdate = true;
+        UpdateCheckButton.IsEnabled = false;
+        try
+        {
+            using var updates = new UpdateClient();
+            var current = typeof(MainWindow).Assembly.GetName().Version
+                ?? throw new InvalidDataException("Nepodarilo sa zistiť verziu aplikácie.");
+            var latest = await updates.CheckAsync(current, updateLifetime.Token);
+            if (latest is null)
+            {
+                if (preparedUpdate is not null) Directory.Delete(preparedUpdate, recursive: true);
+                preparedUpdate = null;
+                availableUpdate = null;
+                UpdateNotice.Visibility = Visibility.Collapsed;
+                if (manual) MessageBox.Show(this, "Používate aktuálnu verziu aplikácie.", "Aktualizácia");
+                return;
+            }
+            if (availableUpdate == latest) return;
+            if (preparedUpdate is not null) Directory.Delete(preparedUpdate, recursive: true);
+            preparedUpdate = null;
+            ShowAvailableUpdate(latest);
+            if (ConfirmUpdateDownload(latest.Version))
+                await DownloadOrInstallUpdateAsync();
+        }
+        catch (OperationCanceledException) when (updateLifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or JsonException or OperationCanceledException)
+        {
+            UpdateNotice.Visibility = Visibility.Visible;
+            UpdateNoticeText.Text = $"Aktualizácie sa nepodarilo overiť: {ex.Message}";
+            UpdateNowButton.Content = availableUpdate is null ? "Skontrolovať znova" :
+                preparedUpdate is null ? "Stiahnuť aktualizáciu" : "Nainštalovať aktualizáciu";
+            UpdateNowButton.IsEnabled = true;
+        }
+        finally
+        {
+            checkingUpdate = false;
+            UpdateCheckButton.IsEnabled = true;
+        }
+    }
+
+    internal void ShowAvailableUpdate(AvailableUpdate update)
+    {
+        availableUpdate = update;
+        UpdateNotice.Visibility = Visibility.Visible;
+        UpdateNoticeText.Text = $"Je dostupná nová verzia {update.Version}.";
+        UpdateNowButton.Content = "Stiahnuť aktualizáciu";
+        UpdateNowButton.IsEnabled = true;
+    }
+
+    private bool ConfirmUpdateDownload(Version version)
+    {
+        var dialog = new Window
+        {
+            Title = "Nová aktualizácia", Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize
+        };
+        var panel = new StackPanel { Margin = new Thickness(22), Width = 380 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Je dostupná nová verzia {version}. Chcete ju teraz stiahnuť?",
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16)
+        });
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var download = new Button { Content = "Stiahnuť teraz", Padding = new Thickness(14, 8, 14, 8), IsDefault = true };
+        var later = new Button { Content = "Neskôr", Padding = new Thickness(14, 8, 14, 8), IsCancel = true };
+        download.Click += (_, _) => dialog.DialogResult = true;
+        later.Click += (_, _) => dialog.DialogResult = false;
+        buttons.Children.Add(download);
+        buttons.Children.Add(later);
+        panel.Children.Add(buttons);
+        dialog.Content = panel;
+        return dialog.ShowDialog() == true;
+    }
+
+    private async void UpdateNow_Click(object sender, RoutedEventArgs e)
+    {
+        if (availableUpdate is null) await CheckForUpdatesAsync(true);
+        else await DownloadOrInstallUpdateAsync();
+    }
+
+    private async Task DownloadOrInstallUpdateAsync()
+    {
+        if (availableUpdate is null || downloadingUpdate) return;
+        downloadingUpdate = true;
+        UpdateNowButton.IsEnabled = UpdateCheckButton.IsEnabled = false;
+        try
+        {
+            var executable = Environment.ProcessPath;
+            if (!string.Equals(Path.GetFileName(executable), "PokladnicnyPrehlad.exe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Aktualizácie sú dostupné len v prenosnej verzii aplikácie.");
+            var installation = Path.GetDirectoryName(executable)
+                ?? throw new InvalidDataException("Nepodarilo sa zistiť priečinok aplikácie.");
+            if (preparedUpdate is null)
+            {
+                UpdateNoticeText.Text = $"Sťahuje sa a overuje verzia {availableUpdate.Version}…";
+                using var updates = new UpdateClient();
+                preparedUpdate = await updates.DownloadAndPrepareAsync(availableUpdate, installation, updateLifetime.Token);
+            }
+            UpdateNoticeText.Text = $"Verzia {availableUpdate.Version} je pripravená na inštaláciu.";
+            UpdateNowButton.Content = "Nainštalovať aktualizáciu";
+            if (MessageBox.Show(this, "Aktualizácia sa nainštaluje po ukončení aplikácie a potom sa aplikácia znovu spustí. " +
+                    "Uložte rozpracovanú prácu a zatvorte ostatné spustené kópie. Pokračovať?",
+                    "Inštalácia aktualizácie", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            if (loading is not null)
+            {
+                MessageBox.Show(this, "Najprv počkajte na dokončenie prebiehajúcej operácie.", "Aktualizácia");
+                return;
+            }
+            UpdateInstaller.Start(preparedUpdate, installation);
+            preparedUpdate = null;
+            Application.Current.Shutdown();
+        }
+        catch (OperationCanceledException) when (updateLifetime.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or
+                                   OperationCanceledException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            UpdateNoticeText.Text = $"Aktualizácia zlyhala: {ex.Message}";
+            UpdateNowButton.Content = preparedUpdate is null ? "Skúsiť stiahnuť znova" : "Nainštalovať aktualizáciu";
+            MessageBox.Show(this, UpdateNoticeText.Text, "Chyba aktualizácie", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            downloadingUpdate = false;
+            UpdateNowButton.IsEnabled = UpdateCheckButton.IsEnabled = true;
         }
     }
 
@@ -158,7 +314,7 @@ public partial class MainWindow : Window
         UpdateTotals();
         ExcelButton.IsEnabled = PdfButton.IsEnabled = true;
         var unknown = report.Receipts.Count(r => r.PaymentType == "Neuvedená");
-        StatusText.Text = $"Načítaných {report.Receipts.Count} dokladov a {report.Items.Count} položiek. Úhrady sa počítajú raz za doklad."
+        StatusText.Text = $"Načítaných {report.Receipts.Count} dokladov a {report.Items.Count} pôvodných položiek. Úhrady sa počítajú raz za doklad."
             + (unknown > 0 ? $" Pozor: {unknown} dokladov nemá uvedenú úhradu." : "");
     }
 
@@ -186,13 +342,13 @@ public partial class MainWindow : Window
             4 => PaymentGroup.Other,
             _ => null
         };
-        ItemsGrid.ItemsSource = report.GetItems(group).ToList();
+        ItemsGrid.ItemsSource = report.GetGroupedItems(group).ToList();
         UpdateItemTotals();
     }
 
     private void UpdateItemTotals()
     {
-        var items = ItemsGrid.ItemsSource?.Cast<ItemRow>().ToList() ?? [];
+        var items = ItemsGrid.ItemsSource?.Cast<ItemSummaryRow>().ToList() ?? [];
         SetHeader(ItemsTaxBaseColumn, "Bez DPH", ReportTotals.Format(items, i => i.Currency, i => i.TaxBase));
         SetHeader(ItemsRevenueColumn, "S DPH", ReportTotals.Format(items, i => i.Currency, i => i.Revenue));
     }

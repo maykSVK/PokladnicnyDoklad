@@ -5,7 +5,13 @@ namespace PosFilter;
 public enum PaymentGroup { Cash, Card, Mixed, Other }
 
 public sealed record ItemRow(DateTime Date, string PosName, string ReceiptNumber, string PaymentType, PaymentGroup Group, string Name,
-    long? Plu, decimal Amount, decimal UnitRevenue, decimal TaxBase, decimal Revenue, string Currency);
+    long? Plu, decimal Amount, decimal UnitRevenue, decimal TaxBase, decimal Revenue, string Currency)
+{
+    public long PosId { get; init; }
+}
+
+public sealed record ItemSummaryRow(string PosName, string Name, long? Plu, decimal Amount, decimal UnitRevenue,
+    decimal TaxBase, decimal Revenue, string Currency);
 
 public sealed record ReceiptRow(DateTime Date, string PosName, string ReceiptNumber, string DocumentType,
     string PaymentType, PaymentGroup Group, decimal Cash, decimal Card, string OtherPayments, decimal Other, decimal DocumentValue, string Currency);
@@ -18,6 +24,13 @@ public sealed record Report(string Company, DateTime From, DateTime To, List<Ite
 {
     public IEnumerable<ItemRow> GetItems(PaymentGroup? group) =>
         group is null ? Items : Items.Where(item => item.Group == group);
+
+    public IEnumerable<ItemSummaryRow> GetGroupedItems(PaymentGroup? group) =>
+        GetItems(group)
+            .GroupBy(item => new { item.PosId, item.PosName, item.Name, item.Plu, item.UnitRevenue, item.Currency })
+            .Select(g => new ItemSummaryRow(g.Key.PosName, g.Key.Name, g.Key.Plu, g.Sum(i => i.Amount),
+                g.Key.UnitRevenue, g.Sum(i => ReportTotals.Round(i.TaxBase)), g.Sum(i => ReportTotals.Round(i.Revenue)),
+                g.Key.Currency));
 
     public static Report Create(string company, DateTime from, DateTime to, IReadOnlyList<SalesPoint> selected, IEnumerable<Receipt> source,
         CancellationToken cancellationToken = default)
@@ -58,7 +71,7 @@ public sealed record Report(string Company, DateTime From, DateTime To, List<Ite
             receipts.Add(new(date, posName, number, receipt.DocumentType, type, group, cash, card, otherText,
                 other.Sum(p => p.Value), receipt.DocumentValue, receipt.CurrencyCode));
             items.AddRange(receipt.Items.Select(i => new ItemRow(date, posName, number, type, group, i.Name, i.Plu,
-                i.Amount, i.UnitRevenue, i.TaxBase, i.Revenue, receipt.CurrencyCode)));
+                i.Amount, i.UnitRevenue, i.TaxBase, i.Revenue, receipt.CurrencyCode) { PosId = receipt.PosId }));
         }
         cancellationToken.ThrowIfCancellationRequested();
         var summaries = receipts.GroupBy(r => new { r.PosName, r.Currency })
