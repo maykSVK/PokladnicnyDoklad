@@ -245,15 +245,25 @@ finally
 var handler = new FakeHandler();
 using (var api = new EmSystemClient("test-token", handler))
 {
-    var receipts = await api.GetReceiptsAsync(42, new DateTime(2026, 3, 29), new DateTime(2026, 3, 29),
+    var receipts = await api.GetReceiptsAsync(42, null, new DateTime(2026, 3, 29), new DateTime(2026, 3, 29),
         new Progress<int>(), CancellationToken.None);
     Check(receipts.Count == 2, "All pages and end-exclusive filtering must be applied.");
     Check(handler.Queries.Count == 3 && handler.Queries[1].Contains("fetch.offset=2") && handler.Queries[2].Contains("fetch.offset=3"), "Pagination offsets incorrect.");
     var query = System.Web.HttpUtility.ParseQueryString(handler.Queries[0]);
+    Check(query["posId"] is null, "A company-wide request must not filter by a sales point.");
     var start = long.Parse(query["issuedAtFrom"]!);
     var end = long.Parse(query["issuedAtTo"]!);
     Check(end - start == 23 * 3600, "Daylight-saving day must be 23 hours long.");
     Check(handler.Authorized, "API token must use Bearer authentication.");
+}
+var filteredHandler = new FakeHandler();
+using (var api = new EmSystemClient("test-token", filteredHandler))
+{
+    var receipts = await api.GetReceiptsAsync(42, 1, new DateTime(2026, 3, 29), new DateTime(2026, 3, 29),
+        new Progress<int>(), CancellationToken.None);
+    Check(receipts.Count == 2 && filteredHandler.Queries.Count == 3, "Filtering must preserve receipt pagination.");
+    Check(filteredHandler.Queries.All(q => System.Web.HttpUtility.ParseQueryString(q)["posId"] == "1"),
+        "Every page must request only the selected sales point.");
 }
 
 var updateZip = CreateUpdateZip();

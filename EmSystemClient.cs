@@ -56,17 +56,19 @@ public sealed class EmSystemClient : IDisposable
     public Task<List<SalesPoint>> GetPointsAsync(long companyId, CancellationToken cancellation) =>
         GetAsync<List<SalesPoint>>($"api/pos?companyId={companyId}", cancellation);
 
-    public async Task<List<Receipt>> GetReceiptsAsync(long companyId, DateTime from, DateTime to, IProgress<int> progress, CancellationToken cancellation)
+    public async Task<List<Receipt>> GetReceiptsAsync(long companyId, long? posId, DateTime from, DateTime to,
+        IProgress<int> progress, CancellationToken cancellation)
     {
         var start = ToUnixSeconds(from.Date);
         var end = ToUnixSeconds(to.Date.AddDays(1));
+        var posFilter = posId is long pointId ? $"&posId={pointId}" : "";
         var all = new List<Receipt>();
         var ids = new HashSet<long>();
         const int limit = 100;
         var offset = 0;
         while (true)
         {
-            var url = $"api/retail-journal/receipts?companyId={companyId}&fetch.sortBy=issuedAt&fetch.ascending=false&fetch.offset={offset}&fetch.limit={limit}&issuedAtFrom={start}&issuedAtTo={end}";
+            var url = $"api/retail-journal/receipts?companyId={companyId}{posFilter}&fetch.sortBy=issuedAt&fetch.ascending=false&fetch.offset={offset}&fetch.limit={limit}&issuedAtFrom={start}&issuedAtTo={end}";
             var page = await GetAsync<List<Receipt>>(url, cancellation);
             if (page.Count == 0) break;
             foreach (var receipt in page)

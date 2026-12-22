@@ -290,9 +290,10 @@ public partial class MainWindow : Window
             var progress = new Progress<int>(n =>
             {
                 if (!receiptsLoaded && ReferenceEquals(loading, operation) && !operation.IsCancellationRequested)
-                    SetLoadingMessage($"Načítavajú sa doklady spoločnosti: {n}…");
+                    SetLoadingMessage($"Načítavajú sa doklady: {n}…");
             });
-            var receipts = await api.GetReceiptsAsync(company.Id, from, to, progress, operation.Token);
+            long? posId = selected.Count == 1 ? selected[0].Id : null;
+            var receipts = await api.GetReceiptsAsync(company.Id, posId, from, to, progress, operation.Token);
             receiptsLoaded = true;
             SetLoadingMessage("Pripravuje sa prehľad položiek a úhrad…");
             var result = await Task.Run(() => Report.Create(company.Name, from, to, selected, receipts, operation.Token), operation.Token);

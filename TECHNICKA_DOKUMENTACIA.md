@@ -46,6 +46,8 @@ Klient sa pripája cez HTTPS na `https://emsystem.pc3000.sk/` s Bearer tokenom. 
 
 Interval zahŕňa oba dni zadané používateľom: začiatok prvého dňa a začiatok nasledujúceho dňa sa prepočítajú zo slovenského časového pásma na Unix čas. Odpovede dokladov sa načítavajú po stránkach až po prázdnu stránku; opakované ID vyvolá chybu, pretože žurnál sa mohol počas načítania zmeniť.
 
+Ak je vybrané jedno predajné miesto, požiadavky obsahujú jeho `posId`, takže filtrovanie môže vykonať priamo EMSystem. Pri viacerých miestach sa zachová jedna stránkovaná požiadavka za spoločnosť; výber sa v oboch prípadoch opätovne overuje pri zostavení prehľadu.
+
 Spracovanie ponechá vybrané predajné miesta a doklady s položkami vrátane záporných hodnôt. Úhrady sa sumarizujú raz za doklad, podľa predajného miesta a meny. Doklady s viacerými nenulovými spôsobmi úhrady sú zmiešané; úhrady sa nerozpočítavajú na položky.
 
 Prehľad položiek zoskupuje záznamy podľa predajného miesta, názvu, PLU, presnej jednotkovej ceny a meny. Dátum a doklad nie sú súčasťou kľúča. Najprv sa použije prípadný filter platby, potom sa sčítajú množstvá a sumy. Hodnoty bez DPH a s DPH sa pred sčítaním zaokrúhlia za každý pôvodný riadok na dve desatinné miesta, rovnako ako pôvodné súčty v hlavičkách. Súhrny úhrad a dokladov zostávajú nezmenené. Excel a PDF obsahujú súhrn všetkých položiek aj skupiny podľa úhrady, nezávisle od filtra v rozhraní; celkový súhrn a skupiny sa nesmú sčítať navzájom.
